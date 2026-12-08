@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Pick a project directory (pass a path directly or pick via fzf)
+if [[ $# -eq 1 && -d "$1" ]]; then
+  selected="$1"
+else
+  selected="$(find ~/projects ~/documents/latex -maxdepth 2 -type f -name 'main.tex' -exec dirname {} \; 2>/dev/null | fzf --prompt="LaTeX project> ")"
+fi
+
+[[ -z "${selected:-}" ]] && exit 0
+
+# Sanitize session name (tmux disallows dots and colons in session names)
+session_name="$(basename "$selected" | tr '.:' '__')"
+
+if ! tmux has-session -t="$session_name" 2>/dev/null; then
+  # Window 1: Editor
+  tmux new-session -ds "$session_name" -c "$selected" -n "editor" "${EDITOR:-nvim} main.tex"
+
+  # Window 2: Continuous compiler + Evince viewer
+  tmux new-window -t "$session_name" -c "$selected" -n "build" \
+    "setsid evince main.pdf >/dev/null 2>&1 < /dev/null & latexmk -pdf -pvc -interaction=nonstopmode main.tex"
+
+  # Return focus to the editor window
+  tmux select-window -t "$session_name:editor"
+fi
+
+if [[ -z "${TMUX:-}" ]]; then
+  tmux attach-session -t "$session_name"
+else
+  tmux switch-client -t "$session_name"
+fi
